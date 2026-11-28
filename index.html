@@ -209,8 +209,15 @@ const save = () => { try { localStorage.setItem(CACHE, JSON.stringify(data)); } 
 
 // Every request goes to the Apps Script's doPost as plain text (no CORS preflight), and comes back as JSON.
 async function call(fn, ...args) {
-  const res = await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: KEY, fn, args }), redirect: "follow" });
-  const body = await res.json();
+  if (/\/dev$/.test(API)) throw new Error("Your link points at the script's test address (ending in /dev). In Apps Script, add the Web app URL ending in /exec as the EXEC_URL script property, run myLink again and open the new link.");
+  let res;
+  try {
+    res = await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: KEY, fn, args }), redirect: "follow" });
+  } catch (e) {
+    throw new Error("Can't reach your Sheet. Check the deployment is Execute as: Me, Who has access: Anyone, and that you deployed a New version after pasting the code.");
+  }
+  let body;
+  try { body = await res.json(); } catch (e) { throw new Error("Your Sheet's script answered with a page, not data: deploy a New version with the latest Code, then try again."); }
   if (!body || !body.ok) throw new Error(String((body && body.error) || "Something went wrong").replace(/^Error: /, ""));
   return body.value;
 }

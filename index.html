@@ -352,6 +352,8 @@ const save = () => {
 // No request waits forever: one that hangs (the phone locked mid-rest, the signal dropping at the gym, Google being
 // slow) gives up after this long, and is tried again later.
 const TIMEOUT = 30000;
+// Updating the Sheet's script downloads and redeploys it, which takes longer.
+const timeoutFor = (fn) => (fn === "updateServer" ? 180000 : TIMEOUT);
 // Errors worth trying again: the network, a timeout, or Apps Script being busy. Anything else is the Sheet saying no.
 const TRANSIENT = /lock|too many times|timed? ?out|maximum execution|unavailable|network|connection|try again later|service error|internal error|server error/i;
 const retryable = (message) => Object.assign(new Error(message), { retry: true });
@@ -361,7 +363,7 @@ const retryable = (message) => Object.assign(new Error(message), { retry: true }
 async function call(fn, ...args) {
   if (/\/dev$/.test(API)) throw new Error("Your link points at the script's test address (ending in /dev). In Apps Script, add the Web app URL ending in /exec as the EXEC_URL script property, run myLink again and open the new link.");
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), TIMEOUT);
+  const timer = setTimeout(() => stop.abort(), timeoutFor(fn));
   let res;
   let body = null;
   try {
@@ -1657,7 +1659,7 @@ function youScreen(view) {
       <div class="setting"><span class="grow"><strong>Sound when rest ends</strong><small>The phone also vibrates</small></span>${toggle("sound", "Sound when rest ends")}</div>
       <div class="setting"><span class="grow"><strong>Appearance</strong></span>${select("theme", [["auto", "Match phone"], ["dark", "Dark"], ["light", "Light"]], "Appearance")}</div>
     </div></section>
-    ${!can() ? `<section class="panel"><h3>Update your Sheet for set types, RPE, notes and supersets</h3><p class="muted small">Your Sheet's script is an older version, so the app keeps to what it can save. Paste in the latest Code.js and Logic.js, run setup once, then Deploy, Manage deployments, Edit, New version.</p></section>` : ""}
+    ${data.me.owner ? serverSection() : ""}
     ${
       data.me.owner
         ? `<section class="section"><h2>People</h2><p class="muted small">Each person gets a private link and sees only their own workouts and plans. The exercises are shared.</p>
@@ -1674,6 +1676,49 @@ function youScreen(view) {
     }
     ${data.history.length ? `<button class="btn quiet wide" data-export>${icon("download")}Export every set as a CSV file</button>` : ""}`;
 }
+// The Sheet's script: whether it's the latest, and a button that updates it from GitHub (the owner only).
+let latest = null; // { version } from server/version.json next to the app, once checked
+async function checkLatest() {
+  if (latest || location.protocol !== "https:" && location.hostname !== "localhost") return;
+  try {
+    const res = await fetch(`server/version.json?t=${Date.now()}`, { cache: "no-store" });
+    if (res.ok) latest = await res.json();
+  } catch (e) {}
+  if (latest && current() && current().kind === "people") render();
+}
+function serverSection() {
+  const have = data.server || "";
+  const selfUpdating = data.server !== undefined;
+  let body;
+  if (!selfUpdating) {
+    body = `<p class="muted small">Your Sheet's script is an older version that can't update itself, so the app hides set types, RPE, notes and supersets. Set up updates once at a computer (see the README, "Turn on updates"), and from then on you update it here.</p>`;
+  } else if (!latest) {
+    body = `<p class="muted small">${have ? `Version ${esc(have)}. ` : ""}Couldn't check for a newer one right now.</p>`;
+  } else if (latest.version === have) {
+    body = `<p class="muted small">Up to date (version ${esc(have)}).</p>`;
+  } else {
+    body = `<p class="muted small">A newer version is ready${have ? ` (you have ${esc(have)}, the latest is ${esc(latest.version)})` : ""}. It takes about half a minute, and your link stays the same.</p>
+      <button class="btn primary wide" data-update-server>Update your Sheet</button>`;
+  }
+  return `<section class="section"><h2>Your Sheet</h2><div class="panel">${body}</div></section>`;
+}
+async function updateServer(button) {
+  button.disabled = true;
+  button.textContent = "Updating…";
+  try {
+    const result = await call("updateServer");
+    data.server = result.version;
+    save();
+    toast("Your Sheet is up to date.");
+    await refresh().catch(() => {});
+    render();
+  } catch (e) {
+    button.disabled = false;
+    button.textContent = "Update your Sheet";
+    toast(e.message);
+  }
+}
+
 async function loadPeople() {
   const view = current();
   try {
@@ -1870,7 +1915,8 @@ function wire() {
   on("[data-past]", (el) => go({ kind: "past", id: el.dataset.past }));
   on("[data-plan]", (el) => { draft = null; go({ kind: "plan", name: el.dataset.plan }); });
   on("[data-new-plan]", () => newPlanWith(null));
-  on("[data-people]", () => { go({ kind: "people" }); if (data.me.owner) loadPeople(); });
+  on("[data-people]", () => { go({ kind: "people" }); if (data.me.owner) { loadPeople(); checkLatest(); } });
+  on("[data-update-server]", (el) => updateServer(el));
   on("[data-finish]", () => finishWorkout());
   on("[data-discard]", () => discardWorkout());
   on("[data-note]", () => openNote());

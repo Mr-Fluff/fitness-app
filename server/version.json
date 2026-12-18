@@ -1,0 +1,11 @@
+{
+  "version": "be22acbd",
+  "files": {
+    "Code.js": "898687c2aced083d59bf37df4524e288d3c59a6e3f54b57d511b1ca7338bb163",
+    "Logic.js": "854542f3dfb979ecf7942f3cbce96d803d06cb108615a7cdcdee418a53481a77",
+    "Library.js": "3607cdaa2d8fb122df7a75a3cc892a617c2e5faab634be85e04b97cf0655f5ce",
+    "Updater.js": "8ac7bdf9a70fb562de5f96f5487aabb4972a4fcab0c96a7cc1c713ee3d5ff3f8",
+    "Index.html": "a69e728568fd7fa8b32dbfa8b0e8f1e7783fbc52387cd1725f23c274888bbfb0",
+    "appsscript.json": "875fe5675f6f453037a8823bf3170d1e70b64620a6ad11fc19fe6bcd473ddcf8"
+  }
+}

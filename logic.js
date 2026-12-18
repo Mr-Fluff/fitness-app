@@ -53,6 +53,75 @@ function setText(s) {
   return `${s.metres} m`;
 }
 
+/** A set's type and effort, kept only if they make sense: type is "", warmup, drop or failure; RPE 6 to 10 in halves. */
+function cleanExtras(input) {
+  const type = ["warmup", "drop", "failure"].includes(input && input.type) ? input.type : "";
+  const raw = input && input.rpe !== undefined && input.rpe !== null && input.rpe !== "" ? Number(input.rpe) : null;
+  const rpe = raw !== null && Number.isFinite(raw) && raw >= 6 && raw <= 10 && Math.round(raw * 2) === raw * 2 ? raw : null;
+  return { type, rpe };
+}
+
+/**
+ * The plates for each side of the bar, heaviest first, from what most gyms have. leftover is what couldn't be made
+ * (when the total isn't reachable in those steps).
+ */
+function platesFor(total, bar, available) {
+  const plates = available || [25, 20, 15, 10, 5, 2.5, 1.25];
+  let side = Math.round(((Number(total) - Number(bar)) / 2) * 100) / 100;
+  if (!(side > 0)) return { perSide: [], leftover: 0 };
+  const perSide = [];
+  for (const p of plates) {
+    while (side >= p - 1e-9) {
+      perSide.push(p);
+      side = Math.round((side - p) * 100) / 100;
+    }
+  }
+  return { perSide, leftover: Math.round(side * 2 * 100) / 100 };
+}
+
+/** Warm-up sets building to a working weight: the bar, then about 40, 60 and 80 percent, rounded to 2.5 kg. */
+function warmupsFor(work, bar) {
+  const w = Number(work);
+  const b = Number(bar) || 20;
+  if (!(w > b)) return [];
+  const round = (x) => Math.max(b, Math.round(x / 2.5) * 2.5);
+  const steps = [[b, 10], [round(w * 0.4), 5], [round(w * 0.6), 3], [round(w * 0.8), 2]];
+  const out = [];
+  for (const [weight, reps] of steps) if (weight < w && !out.some((s) => s.weight === weight)) out.push({ weight, reps });
+  return out;
+}
+
+/**
+ * The weight to try today: last time's working weight plus a step (2.5 kg, or 1 kg under 20 kg) when every working set
+ * reached the top of the target range ("8-12" → 12, "8" → 8). Otherwise null: stay where you were.
+ */
+function nextWeight(lastSets, target) {
+  const top = Number(String(target || "").split("-").pop());
+  const work = (lastSets || []).filter((s) => s.type !== "warmup" && s.weight !== null && s.weight !== undefined && s.weight !== "");
+  if (!work.length || !Number.isFinite(top) || top <= 0) return null;
+  if (!work.every((s) => Number(s.reps) >= top)) return null;
+  const heaviest = Math.max(...work.map((s) => Number(s.weight)));
+  return heaviest + (heaviest < 20 ? 1 : 2.5);
+}
+
+/**
+ * Weeks in a row that you trained at least `goal` times, counting back from this week (Monday to Sunday). This week
+ * counts once it's reached; until then the run carries on from last week, so a week in progress never breaks it.
+ */
+function weeksOnGoal(finished, goal, now) {
+  const today = now ? new Date(now) : new Date();
+  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() + 6) % 7));
+  const counts = {};
+  for (const d of finished || []) {
+    const back = Math.ceil((monday.getTime() - new Date(d).getTime()) / (7 * 86400000));
+    const k = new Date(d) >= monday ? 0 : Math.max(1, back);
+    counts[k] = (counts[k] || 0) + 1;
+  }
+  let run = (counts[0] || 0) >= goal ? 1 : 0;
+  for (let k = 1; (counts[k] || 0) >= goal; k++) run++;
+  return run;
+}
+
 /** Lower case, apostrophes and hyphens folded: "farmers carry" finds Farmer's carry, "pull up" finds Pull-up. */
 function fold(text) {
   return String(text).toLowerCase().replace(/['’]/g, "").replace(/[-–/]+/g, " ").replace(/\s+/g, " ").trim();
